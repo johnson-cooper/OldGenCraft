@@ -66,6 +66,24 @@ static float stickLook(float v) {
 
 static const float WALK_FULL = 20000.0f / 32767.0f, LOOK_FULL = 0.85f;
 
+#if defined(PLATFORM_PS2)
+// Apply the deadzone and response once to the radius. Independent curves
+// suppress the smaller axis during shallow diagonal turns.
+static void ps2Look(float& h, float& v) {
+    const float radius = sqrtf(h * h + v * v);
+    const float dz = g_analogDeadzone;
+    if (radius <= dz || radius == 0.0f) {
+        h = v = 0.0f;
+        return;
+    }
+    const float full = LOOK_FULL < dz + 0.3f ? dz + 0.3f : LOOK_FULL;
+    const float t = radius >= full ? 1.0f : (radius - dz) / (full - dz);
+    const float scale = t * (0.35f + 0.65f * t) / radius;
+    h *= scale;
+    v *= scale;
+}
+#endif
+
 void LocalPlayer::stickFrame(unsigned char lx, unsigned char ly, unsigned char rx, unsigned char ry, float ticks) {
     if (!g_looseSticks) return;
     const bool swapped = controlSchemeSwapped(controlSchemeActive());
@@ -74,8 +92,16 @@ void LocalPlayer::stickFrame(unsigned char lx, unsigned char ly, unsigned char r
     if (sleeping || (!h && !v)) return;
     if (ticks > 2.0f) ticks = 2.0f;
     const float turn = 7.5f * g_sensitivity * ticks;
+#if defined(PLATFORM_PS2)
+    float horizontal = ((int)h - 128) / 127.0f;
+    float vertical = (128 - (int)v) / 127.0f;
+    ps2Look(horizontal, vertical);
+    const float dy = turn * horizontal;
+    float x = xRot + (g_invertY ? -turn : turn) * vertical;
+#else
     const float dy = turn * stickLook(stickAxis(((int)h - 128) / 127.0f, LOOK_FULL));
     float x = xRot + (g_invertY ? -turn : turn) * stickLook(stickAxis((128 - (int)v) / 127.0f, LOOK_FULL));
+#endif
     x = x > 89.0f ? 89.0f : x < -89.0f ? -89.0f : x;
     yRot += dy; yRotO += dy;
     xRotO += x - xRot; xRot = x;
