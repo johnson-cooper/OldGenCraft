@@ -297,6 +297,7 @@ void playerHoldBack(LocalPlayer* pl, float ox, float oy, float oz, float oslide,
 }
 
 #if defined(PLATFORM_PS2)
+bool g_ps2Circle = false, g_ps2BlendLive = false;
 static bool s_lookLive = false;
 int g_ps2LookX = 128, g_ps2LookY = 128;
 float g_ps2Turn = 0, g_ps2Pitch = 0;
@@ -310,10 +311,11 @@ void playerLookLate() {
     const bool active = s_lookLive && g_level.player;
     const float dt = ps2CameraSeconds(active);
     g_ps2Limit = 0;
-    if (!active) return;
+    static float phase = 0;
+    static bool testing = false;
+    if (!active || g_ps2Circle || g_level.player->isSleeping()) g_ps2BlendLive = false;
+    if (!active) { testing = false; return; }
     s_lookLive = false;
-    // One step per rendered view. A VBlank-end poll can land on either
-    // side of this call, so counting queued polls causes alternating steps.
     InputPad p;
     g_ps2Drops = ps2CameraPad(&p);
     const bool swapped = controlSchemeSwapped(controlSchemeActive());
@@ -321,8 +323,27 @@ void playerLookLate() {
     g_ps2LookY = swapped ? p.ly : p.ry;
     const float pitch = g_level.player->xRot;
     const float before = g_level.player->yRot;
-    g_level.player->stickFrame(p.lx, p.ly, p.rx, p.ry,
-                               dt * TICKS_PER_SECOND);
+    if (g_ps2Circle && !g_level.player->isSleeping()) {
+        // Controller-independent reference. One loop every two seconds,
+        // initially heading horizontally, always towards the horizon.
+        static float direction;
+        if (!testing) {
+            phase = 0;
+            direction = pitch > 0 ? -1.0f : 1.0f;
+        }
+        testing = true;
+        const float next = phase + dt * 3.14159265f;
+        const float yawStep = 24.0f * (sinf(next) - sinf(phase));
+        const float pitchStep = direction * 24.0f * (cosf(phase) - cosf(next));
+        phase = next >= 6.2831853f ? next - 6.2831853f : next;
+        g_level.player->yRot += yawStep;
+        g_level.player->yRotO += yawStep;
+        g_level.player->xRot += pitchStep;
+        g_level.player->xRotO += pitchStep;
+    } else {
+        testing = false;
+        g_level.player->stickFrame(p.lx, p.ly, p.rx, p.ry, dt * TICKS_PER_SECOND);
+    }
     g_ps2Pitch = g_level.player->xRot - pitch;
     g_ps2Limit = g_level.player->xRot >= 89 || g_level.player->xRot <= -89;
     g_ps2Turn = g_level.player->yRot - before;

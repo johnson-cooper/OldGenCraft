@@ -2424,11 +2424,12 @@ void Renderer::DeferFree(void* p) {
         if (s_texCache[i]->px == p) dropTexture(i); else i++;
     s_deferred.push_back(p);
 }
-// Sample the clock at the same point as the camera on every rendered view.
+// Use the time of the input snapshot, before variable simulation work.
 float ps2CameraSeconds(bool active) {
     static unsigned int last = 0;
     static bool live = false;
-    const unsigned int now = sysTimeUs();
+    extern unsigned int g_ps2SampleUs;
+    const unsigned int now = g_ps2SampleUs;
     const unsigned int elapsed = now - last; // unsigned timer wrap
     const bool continuous = live && active && elapsed <= 100000u;
     last = now;

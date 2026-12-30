@@ -97,6 +97,18 @@ void LocalPlayer::stickFrame(unsigned char lx, unsigned char ly, unsigned char r
     float horizontal = ((int)h - 128) / 127.0f;
     float vertical = (128 - (int)v) / 127.0f;
     ps2Look(horizontal, vertical);
+    // Blend consecutive moving samples only. Release, start and reversal
+    // stay immediate, and inactive views discard their history.
+    extern bool g_ps2BlendLive;
+    static float prevH, prevV;
+    if (g_ps2BlendLive && horizontal * prevH + vertical * prevV > 0.0f) {
+        const float weight = ticks / (ticks + 0.24f); // 12 ms at 20 ticks/s
+        horizontal = prevH + weight * (horizontal - prevH);
+        vertical = prevV + weight * (vertical - prevV);
+    }
+    prevH = horizontal;
+    prevV = vertical;
+    g_ps2BlendLive = true;
     const float dy = turn * horizontal;
     float x = xRot + (g_invertY ? -turn : turn) * vertical;
 #else

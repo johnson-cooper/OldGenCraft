@@ -1,5 +1,6 @@
 
 #include "platform/input.h"
+#include "platform/sys.h"
 #include <kernel.h>
 #include <libpad.h>
 #include <loadfile.h>
@@ -14,11 +15,7 @@ void neutral(InputPad* pad) {
 }
 
 InputPad s_now;
-volatile unsigned int s_tapped = 0;
-volatile int s_unread = 0;
-int s_wake = -1, s_intc = -1;
-
-// Only the polling thread writes these. Snapshot them with s_now.
+// One snapshot for buttons, movement and camera per game frame.
 InputPad s_lastAnalog = {0,128,128,128,128};
 int s_missed = 0, s_dropCount = 0;
 int s_center[4] = {128,128,128,128}, s_sum[4] = {}, s_count = 0;
@@ -48,21 +45,6 @@ unsigned char centered(int value, int center) {
     const int v = value - center + 128;
     return v < 1 ? 1 : v > 255 ? 255 : v;
 }
-void readPad(InputPad* pad);
-
-int onVblank(int) { iSignalSema(s_wake); ExitHandler(); return 0; }
-void padThread(void*) {
-    for (;;) {
-        WaitSema(s_wake);
-        InputPad p;
-        readPad(&p);
-        DI();
-        if (++s_unread > 15) s_tapped = 0;
-        s_tapped |= p.buttons & ~s_now.buttons;
-        s_now = p;
-        EI();
-    }
-}
 }
 
 void inputInit() {
@@ -75,22 +57,7 @@ void inputInit() {
     if (padInit(0) != 1) return;
     s_open = padPortOpen(0, 0, s_padBuf) != 0;
     neutral(&s_now);
-    ee_sema_t sema = {};
-    sema.max_count = 1;
-    s_wake = CreateSema(&sema);
-    static unsigned char stack[0x2000] __attribute__((aligned(16)));
-    ee_thread_t td = {};
-    td.func = (void*)padThread;
-    td.stack = stack;
-    td.stack_size = sizeof stack;
-    td.gp_reg = &_gp;
-    td.initial_priority = 0x17;
-    const int th = s_wake >= 0 ? CreateThread(&td) : -1;
-    if (th < 0 || StartThread(th, 0) < 0) { s_wake = -1; return; }
-    // PADMAN starts the SIO2 transfer at VBlank start. Give it time to publish.
-    s_intc = AddIntcHandler(INTC_VBLANK_E, onVblank, -1);
-    if (s_intc < 0) { s_wake = -1; return; }
-    EnableIntc(INTC_VBLANK_E);
+
 }
 
 namespace {
@@ -122,30 +89,19 @@ void readPad(InputPad* pad) {
 }
 }
 
+unsigned int g_ps2SampleUs = 0;
 void inputPeek(InputPad* pad) {
-    if (s_wake < 0) { readPad(pad); return; }
-    DI();
+    g_ps2SampleUs = sysTimeUs();
+    readPad(&s_now);
     *pad = s_now;
-    pad->buttons |= s_tapped;
-    s_tapped = 0;
-    s_unread = 0;
-    EI();
 }
-void inputSticks(InputPad* pad) {
-    if (s_wake < 0) { readPad(pad); return; }
-    DI();
-    *pad = s_now;
-    EI();
-}
+void inputSticks(InputPad* pad) { *pad = s_now; }
 
 // Keep short read gaps out of camera motion only. Never replay buttons.
 int ps2CameraPad(InputPad* pad) {
-    if (s_wake < 0) readPad(pad);
-    DI();
     const InputPad p = s_lastAnalog;
     const int cx = s_center[0], cy = s_center[1], rx = s_center[2], ry = s_center[3];
     const int drops = s_dropCount, missed = s_missed;
-    EI();
     neutral(pad);
     if (missed < 3) {
         pad->lx = centered(p.lx, cx); pad->ly = centered(p.ly, cy);
@@ -156,5 +112,5 @@ int ps2CameraPad(InputPad* pad) {
 
 void inputRead(InputPad* pad) { inputPeek(pad); }
 
-void ps2InputStop() { if (s_intc >= 0) RemoveIntcHandler(INTC_VBLANK_E, s_intc); s_intc = -1; }
+void ps2InputStop() { s_open = false; }
 bool inputStripSystem(InputPad*) { return false; }
