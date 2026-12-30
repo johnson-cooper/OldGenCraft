@@ -18,6 +18,36 @@ volatile unsigned int s_tapped = 0;
 volatile int s_unread = 0;
 int s_wake = -1, s_intc = -1;
 
+// Only the polling thread writes these. Snapshot them with s_now.
+InputPad s_lastAnalog = {0,128,128,128,128};
+int s_missed = 0, s_dropCount = 0;
+int s_center[4] = {128,128,128,128}, s_sum[4] = {}, s_count = 0;
+
+void captureLook(const InputPad& p) {
+    s_lastAnalog = p;
+    s_missed = 0;
+    if (s_count >= 16) return;
+    const int a[] = {p.lx,p.ly,p.rx,p.ry};
+    for (int k = 0; k < 4; ++k)
+        if (a[k] < 112 || a[k] > 144) return;
+    for (int k = 0; k < 4; ++k) s_sum[k] += a[k];
+    if (++s_count == 16)
+        for (int k = 0; k < 4; ++k) s_center[k] = (s_sum[k] + 8) / 16;
+}
+void missLook(bool disconnect) {
+    if (s_missed < 3) ++s_missed;
+    if (s_missed == 1) ++s_dropCount;
+    if (disconnect) {
+        s_missed = 3;
+        s_count = 0;
+        for (int k = 0; k < 4; ++k) { s_sum[k] = 0; s_center[k] = 128; }
+    }
+    if (s_missed >= 3) neutral(&s_lastAnalog);
+}
+unsigned char centered(int value, int center) {
+    const int v = value - center + 128;
+    return v < 1 ? 1 : v > 255 ? 255 : v;
+}
 void readPad(InputPad* pad);
 
 int onVblank(int) { iSignalSema(s_wake); ExitHandler(); return 0; }
@@ -69,6 +99,7 @@ void readPad(InputPad* pad) {
     if (!s_open) return;
     const int state = padGetState(0, 0);
     if (state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) {
+        missLook(state == PAD_STATE_DISCONN);
         if (state == PAD_STATE_DISCONN) s_analogSet = false;
         return;
     }
@@ -79,14 +110,15 @@ void readPad(InputPad* pad) {
         return;
     }
     struct padButtonStatus st;
-    if (padRead(0, 0, &st) == 0) return;
+    if (!padRead(0, 0, &st) || !st.mode || !st.btns) { missLook(false); return; }
     pad->buttons = 0xFFFFu ^ st.btns;
     if ((st.mode >> 4) == 0x7) {
         pad->lx = st.ljoy_h; pad->ly = st.ljoy_v;
         pad->rx = st.rjoy_h; pad->ry = st.rjoy_v;
 
+        captureLook(*pad);
         if (!pad->rx && !pad->ry) pad->rx = 1;
-    }
+    } else missLook(true);
 }
 }
 
@@ -104,6 +136,22 @@ void inputSticks(InputPad* pad) {
     DI();
     *pad = s_now;
     EI();
+}
+
+// Keep short read gaps out of camera motion only. Never replay buttons.
+int ps2CameraPad(InputPad* pad) {
+    if (s_wake < 0) readPad(pad);
+    DI();
+    const InputPad p = s_lastAnalog;
+    const int cx = s_center[0], cy = s_center[1], rx = s_center[2], ry = s_center[3];
+    const int drops = s_dropCount, missed = s_missed;
+    EI();
+    neutral(pad);
+    if (missed < 3) {
+        pad->lx = centered(p.lx, cx); pad->ly = centered(p.ly, cy);
+        pad->rx = centered(p.rx, rx); pad->ry = centered(p.ry, ry);
+    }
+    return drops;
 }
 
 void inputRead(InputPad* pad) { inputPeek(pad); }

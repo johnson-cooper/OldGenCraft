@@ -76,9 +76,9 @@ static void ps2Look(float& h, float& v) {
         h = v = 0.0f;
         return;
     }
-    const float full = LOOK_FULL < dz + 0.3f ? dz + 0.3f : LOOK_FULL;
+    const float full = 1.0f;
     const float t = radius >= full ? 1.0f : (radius - dz) / (full - dz);
-    const float scale = t * (0.35f + 0.65f * t) / radius;
+    const float scale = t / radius;
     h *= scale;
     v *= scale;
 }
@@ -91,14 +91,16 @@ void LocalPlayer::stickFrame(unsigned char lx, unsigned char ly, unsigned char r
     if (stickAxis((128 - (int)walk) / 127.0f, WALK_FULL) == 0.0f) stickLetGo = true;
     if (sleeping || (!h && !v)) return;
     if (ticks > 2.0f) ticks = 2.0f;
-    const float turn = 7.5f * g_sensitivity * ticks;
 #if defined(PLATFORM_PS2)
+    // 108 degrees/second at default sensitivity, with full stick travel.
+    const float turn = 5.4f * g_sensitivity * ticks;
     float horizontal = ((int)h - 128) / 127.0f;
     float vertical = (128 - (int)v) / 127.0f;
     ps2Look(horizontal, vertical);
     const float dy = turn * horizontal;
     float x = xRot + (g_invertY ? -turn : turn) * vertical;
 #else
+    const float turn = 7.5f * g_sensitivity * ticks;
     const float dy = turn * stickLook(stickAxis(((int)h - 128) / 127.0f, LOOK_FULL));
     float x = xRot + (g_invertY ? -turn : turn) * stickLook(stickAxis((128 - (int)v) / 127.0f, LOOK_FULL));
 #endif

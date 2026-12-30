@@ -894,10 +894,11 @@ int main(int argc, char* argv[]) {
                     ty += 12.0f;
 #if defined(PLATFORM_PS2)
                     extern char g_ps2Cadence[13];
-                    extern int g_ps2LookX, g_ps2LookY;
+                    extern int g_ps2LookX, g_ps2LookY, g_ps2Drops, g_ps2Limit;
                     extern float g_ps2Turn, g_ps2Pitch;
                     char cam[64];
-                    std::snprintf(cam, sizeof cam, "C3 %s S%d,%d P%d Y%d", g_ps2Cadence,
+                    std::snprintf(cam, sizeof cam, "C4 %s D%d%s S%d,%d P%d Y%d", g_ps2Cadence,
+                                  g_ps2Drops, g_ps2Limit ? " LIM" : "",
                                   g_ps2LookX, g_ps2LookY,
                                   (int)(g_ps2Pitch * 100 + (g_ps2Pitch < 0 ? -0.5f : 0.5f)),
                                   (int)(g_ps2Turn * 100 + (g_ps2Turn < 0 ? -0.5f : 0.5f)));

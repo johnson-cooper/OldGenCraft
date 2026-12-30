@@ -300,25 +300,31 @@ void playerHoldBack(LocalPlayer* pl, float ox, float oy, float oz, float oslide,
 static bool s_lookLive = false;
 int g_ps2LookX = 128, g_ps2LookY = 128;
 float g_ps2Turn = 0, g_ps2Pitch = 0;
-extern float ps2CameraSeconds();
+extern float ps2CameraSeconds(bool active);
+extern int ps2CameraPad(InputPad*);
+int g_ps2Drops = 0, g_ps2Limit = 0;
 #endif
 void playerLookLate() {
 #if defined(PLATFORM_PS2)
     g_ps2Turn = g_ps2Pitch = 0;
-    if (!s_lookLive || !g_level.player) return;
+    const bool active = s_lookLive && g_level.player;
+    const float dt = ps2CameraSeconds(active);
+    g_ps2Limit = 0;
+    if (!active) return;
     s_lookLive = false;
     // One step per rendered view. A VBlank-end poll can land on either
     // side of this call, so counting queued polls causes alternating steps.
     InputPad p;
-    inputSticks(&p);
+    g_ps2Drops = ps2CameraPad(&p);
     const bool swapped = controlSchemeSwapped(controlSchemeActive());
     g_ps2LookX = swapped ? p.lx : p.rx;
     g_ps2LookY = swapped ? p.ly : p.ry;
     const float pitch = g_level.player->xRot;
     const float before = g_level.player->yRot;
     g_level.player->stickFrame(p.lx, p.ly, p.rx, p.ry,
-                               ps2CameraSeconds() * TICKS_PER_SECOND);
+                               dt * TICKS_PER_SECOND);
     g_ps2Pitch = g_level.player->xRot - pitch;
+    g_ps2Limit = g_level.player->xRot >= 89 || g_level.player->xRot <= -89;
     g_ps2Turn = g_level.player->yRot - before;
 #endif
 }

@@ -40,7 +40,7 @@ extern u32 ps2PVu1_Start __attribute__((section(".vudata")));
 
 int g_fpsCap30 = 1;
 char g_ps2Cadence[13] = "------------";
-static unsigned int s_cameraFields = 0, s_previousFields = 0;
+static unsigned int s_cameraFields = 0;
 unsigned int g_vcSameRefresh, g_vcDrops, g_postLate, g_listBadFinish, g_listBadFinishSite;
 unsigned int g_guStompPhase, g_guStompWhat, g_guStompCount, g_guRepairCount;
 unsigned int g_frameAllocFails, g_frameAllocListFails, g_frameAllocNull, g_drawLiveHits, g_drawLiveDrv;
@@ -2360,7 +2360,6 @@ void Renderer::EndFrame() {
     graph_set_framebuffer(1, fbp, FBW, GS_PSM_16S, 0, 0);
     s_drawBuf ^= 1;
     s_frameId++;
-    s_previousFields = s_cameraFields;
     s_cameraFields = s_presentedAt - shownAt;
     for (int i = 0; i < 11; ++i) g_ps2Cadence[i] = g_ps2Cadence[i+1];
     g_ps2Cadence[11] = s_cameraFields > 9 ? '+' : char('0' + s_cameraFields);
@@ -2425,15 +2424,17 @@ void Renderer::DeferFree(void* p) {
         if (s_texCache[i]->px == p) dropTexture(i); else i++;
     s_deferred.push_back(p);
 }
-// Average two flip intervals so alternating 1/2-field frames don't make
-// steady turns alternate between single and double steps. Never filter input.
-float ps2CameraSeconds() {
-    const unsigned int nominal = g_fpsCap30 ? 2u : 1u;
-    const unsigned int fields = s_cameraFields >= nominal && s_cameraFields <= 3
-                              ? s_cameraFields : nominal;
-    const float step = s_cameraFields == fields && s_previousFields >= nominal && s_previousFields <= 3
-                     ? 0.5f * (fields + s_previousFields) : (float)fields;
-    return step * ((!s_prog && graph_get_region() == GRAPH_MODE_PAL) ? 0.020f : 0.016683f);
+// Sample the clock at the same point as the camera on every rendered view.
+float ps2CameraSeconds(bool active) {
+    static unsigned int last = 0;
+    static bool live = false;
+    const unsigned int now = sysTimeUs();
+    const unsigned int elapsed = now - last; // unsigned timer wrap
+    const bool continuous = live && active && elapsed <= 100000u;
+    last = now;
+    live = active;
+    if (continuous) return elapsed * 0.000001f;
+    return (g_fpsCap30 ? 2 : 1) * ((!s_prog && graph_get_region() == GRAPH_MODE_PAL) ? 0.020f : 0.016683f);
 }
 
 int  Renderer::FrameSteps() { return 1; }
