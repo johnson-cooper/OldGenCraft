@@ -905,7 +905,7 @@ int main(int argc, char* argv[]) {
                     extern int g_ps2LookX, g_ps2LookY, g_ps2Drops, g_ps2Limit;
                     extern float g_ps2Turn, g_ps2Pitch;
                     char cam[64];
-                    std::snprintf(cam, sizeof cam, "C5 %s %s D%d%s S%d,%d P%d Y%d", g_ps2Circle ? "AUTO" : "PAD", g_ps2Cadence,
+                    std::snprintf(cam, sizeof cam, "C6 %s %s D%d%s S%d,%d P%d Y%d", g_ps2Circle ? "AUTO" : "PAD", g_ps2Cadence,
                                   g_ps2Drops, g_ps2Limit ? " LIM" : "",
                                   g_ps2LookX, g_ps2LookY,
                                   (int)(g_ps2Pitch * 100 + (g_ps2Pitch < 0 ? -0.5f : 0.5f)),
