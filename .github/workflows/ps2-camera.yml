@@ -1,0 +1,25 @@
+name: PS2 camera test
+on:
+  push:
+    branches: [fix/ps2-camera-latency]
+permissions:
+  contents: read
+jobs:
+  ps2:
+    runs-on: ubuntu-latest
+    container: ps2dev/ps2dev:latest
+    steps:
+      - run: apk add --no-cache git zip make
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          packaging/build.sh ps2
+          test -s build/ps2/mcps2.elf
+          sha256sum build/ps2/mcps2.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ps2-camera-elf
+          path: build/ps2/mcps2.elf
+          if-no-files-found: error
