@@ -298,22 +298,24 @@ void playerHoldBack(LocalPlayer* pl, float ox, float oy, float oz, float oslide,
 
 #if defined(PLATFORM_PS2)
 static bool s_lookLive = false;
-static bool s_trackingLook = false;
-static void consumeLook(bool apply) {
-    PadLookSample samples[PAD_LOOK_CAP];
-    const int n = ps2TakeLook(samples);
-    if (!apply || !g_level.player) return;
-    for (int i = 0; i < n; ++i) {
-        const InputPad& p = samples[i].pad;
-        g_level.player->stickFrame(p.lx, p.ly, p.rx, p.ry,
-                                  samples[i].us * (TICKS_PER_SECOND / 1000000.0f));
-    }
-}
+int g_ps2LookX = 128;
+float g_ps2Turn = 0;
+extern float ps2CameraSeconds();
 #endif
 void playerLookLate() {
 #if defined(PLATFORM_PS2)
-    if (s_lookLive) consumeLook(true);
+    g_ps2Turn = 0;
+    if (!s_lookLive || !g_level.player) return;
     s_lookLive = false;
+    // One step per rendered view. A VBlank-end poll can land on either
+    // side of this call, so counting queued polls causes alternating steps.
+    InputPad p;
+    inputSticks(&p);
+    g_ps2LookX = p.rx;
+    const float before = g_level.player->yRot;
+    g_level.player->stickFrame(p.lx, p.ly, p.rx, p.ry,
+                               ps2CameraSeconds() * TICKS_PER_SECOND);
+    g_ps2Turn = g_level.player->yRot - before;
 #endif
 }
 
@@ -406,8 +408,6 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 
 void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
 #if defined(PLATFORM_PS2)
-    const bool wasTrackingLook = s_trackingLook;
-    s_trackingLook = false;
     s_lookLive = false;
 #endif
 
@@ -701,12 +701,6 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
 
     gameModeHandleInput(pressed, pad.buttons);
 
-#if defined(PLATFORM_PS2)
-    // Discard menu input on entry. Drain again before camera placement only
-    // for polls that arrived during simulation.
-    consumeLook(wasTrackingLook);
-    s_trackingLook = true;
-#endif
     runTicks(s, pad.buttons, pad.lx, pad.ly, pad.rx, pad.ry);
 #if defined(PLATFORM_PS2)
     s_lookLive = true;

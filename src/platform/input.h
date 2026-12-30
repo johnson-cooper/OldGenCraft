@@ -32,9 +32,6 @@ void inputRead(InputPad* pad);
 void inputPeek(InputPad* pad);
 #if defined(PLATFORM_PS2)
 void inputSticks(InputPad* pad);
-struct PadLookSample { InputPad pad; unsigned int us; };
-constexpr int PAD_LOOK_CAP = 3;
-int ps2TakeLook(PadLookSample* out);
 #else
 static inline void inputSticks(InputPad* pad) { inputPeek(pad); }
 #endif

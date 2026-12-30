@@ -1,6 +1,5 @@
 
 #include "platform/input.h"
-#include "platform/sys.h"
 #include <kernel.h>
 #include <libpad.h>
 #include <loadfile.h>
@@ -20,26 +19,6 @@ volatile int s_unread = 0;
 int s_wake = -1, s_intc = -1;
 
 void readPad(InputPad* pad);
-// Keep one interval per controller poll, even when rendering at half rate.
-// Bound the backlog so a long stall cannot replay a long turn.
-PadLookSample s_look[PAD_LOOK_CAP];
-int s_count = 0;
-unsigned int s_previous = 0;
-bool s_started = false;
-void recordLook(const InputPad& p, unsigned int now) {
-    const unsigned int elapsed = now - s_previous;
-    s_previous = now;
-    if (!s_started || elapsed > 100000u) {
-        s_started = true;
-        s_count = 0;
-        return;
-    }
-    if (s_count == PAD_LOOK_CAP) {
-        for (int i = 1; i < PAD_LOOK_CAP; ++i) s_look[i-1] = s_look[i];
-        --s_count;
-    }
-    s_look[s_count++] = {p, elapsed > 25000u ? 25000u : elapsed};
-}
 
 int onVblank(int) { iSignalSema(s_wake); ExitHandler(); return 0; }
 void padThread(void*) {
@@ -47,9 +26,7 @@ void padThread(void*) {
         WaitSema(s_wake);
         InputPad p;
         readPad(&p);
-        const unsigned int now = sysTimeUs();
         DI();
-        recordLook(p, now);
         if (++s_unread > 15) s_tapped = 0;
         s_tapped |= p.buttons & ~s_now.buttons;
         s_now = p;
@@ -127,20 +104,6 @@ void inputSticks(InputPad* pad) {
     DI();
     *pad = s_now;
     EI();
-}
-
-int ps2TakeLook(PadLookSample* out) {
-    if (s_wake < 0) {
-        InputPad p;
-        readPad(&p);
-        recordLook(p, sysTimeUs());
-    }
-    DI();
-    const int n = s_count;
-    for (int i = 0; i < n; ++i) out[i] = s_look[i];
-    s_count = 0;
-    EI();
-    return n;
 }
 
 void inputRead(InputPad* pad) { inputPeek(pad); }

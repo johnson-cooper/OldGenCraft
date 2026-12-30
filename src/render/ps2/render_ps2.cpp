@@ -39,6 +39,8 @@ extern u32 ps2PVu1_Start __attribute__((section(".vudata")));
 }
 
 int g_fpsCap30 = 1;
+char g_ps2Cadence[13] = "------------";
+static unsigned int s_cameraFields = 0;
 unsigned int g_vcSameRefresh, g_vcDrops, g_postLate, g_listBadFinish, g_listBadFinishSite;
 unsigned int g_guStompPhase, g_guStompWhat, g_guStompCount, g_guRepairCount;
 unsigned int g_frameAllocFails, g_frameAllocListFails, g_frameAllocNull, g_drawLiveHits, g_drawLiveDrv;
@@ -2358,7 +2360,10 @@ void Renderer::EndFrame() {
     graph_set_framebuffer(1, fbp, FBW, GS_PSM_16S, 0, 0);
     s_drawBuf ^= 1;
     s_frameId++;
-    lateStart(drawn, s_presentedAt - shownAt);
+    s_cameraFields = s_presentedAt - shownAt;
+    for (int i = 0; i < 11; ++i) g_ps2Cadence[i] = g_ps2Cadence[i+1];
+    g_ps2Cadence[11] = s_cameraFields > 9 ? '+' : char('0' + s_cameraFields);
+    lateStart(drawn, s_cameraFields);
     profFrameEnd();
     if (PS2_DIAG && s_frameId % 120 == 0) {
         printf("[PS2R] f=%u draws=%d tex=%d bindFail=%d up=%d upKB=%d tris=%d sends=%d texCache=%d fmt=%d %dx%d\n",
@@ -2419,6 +2424,14 @@ void Renderer::DeferFree(void* p) {
         if (s_texCache[i]->px == p) dropTexture(i); else i++;
     s_deferred.push_back(p);
 }
+// Use the last completed flip interval. Ignore large stalls on resume.
+float ps2CameraSeconds() {
+    const unsigned int nominal = g_fpsCap30 ? 2u : 1u;
+    const unsigned int fields = s_cameraFields >= nominal && s_cameraFields <= 3
+                              ? s_cameraFields : nominal;
+    return fields * ((!s_prog && graph_get_region() == GRAPH_MODE_PAL) ? 0.020f : 0.016683f);
+}
+
 int  Renderer::FrameSteps() { return 1; }
 void Renderer::SetupPerspective(float fovDeg, float zNear, float zFar) {
     MatrixMode(MATRIX_MODE_PROJECTION);

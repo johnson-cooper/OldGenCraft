@@ -892,6 +892,16 @@ int main(int argc, char* argv[]) {
 #endif
                     fontDrawTextShadow(&s.font, 10, ty, fpsBuf, 0xFFE0E0E0u, 1.0f);
                     ty += 12.0f;
+#if defined(PLATFORM_PS2)
+                    extern char g_ps2Cadence[13];
+                    extern int g_ps2LookX;
+                    extern float g_ps2Turn;
+                    char cam[64];
+                    std::snprintf(cam, sizeof cam, "C2 %s RX%d Y%d", g_ps2Cadence,
+                                  g_ps2LookX, (int)(g_ps2Turn * 100 + (g_ps2Turn < 0 ? -0.5f : 0.5f)));
+                    fontDrawTextShadow(&s.font, 10, ty, cam, 0xFFE0E0E0u, 1.0f);
+                    ty += 12.0f;
+#endif
                 }
 
                 {
