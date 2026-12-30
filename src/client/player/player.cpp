@@ -296,18 +296,25 @@ void playerHoldBack(LocalPlayer* pl, float ox, float oy, float oz, float oslide,
     }
 }
 
+#if defined(PLATFORM_PS2)
 static bool s_lookLive = false;
-static float s_lookAhead = 0.0f;
+static bool s_trackingLook = false;
+static void consumeLook(bool apply) {
+    PadLookSample samples[PAD_LOOK_CAP];
+    const int n = ps2TakeLook(samples);
+    if (!apply || !g_level.player) return;
+    for (int i = 0; i < n; ++i) {
+        const InputPad& p = samples[i].pad;
+        g_level.player->stickFrame(p.lx, p.ly, p.rx, p.ry,
+                                  samples[i].us * (TICKS_PER_SECOND / 1000000.0f));
+    }
+}
+#endif
 void playerLookLate() {
-    extern bool g_looseSticks;
-    if (!g_looseSticks || !s_lookLive || !g_level.player) return;
+#if defined(PLATFORM_PS2)
+    if (s_lookLive) consumeLook(true);
     s_lookLive = false;
-    InputPad pad;
-    inputSticks(&pad);
-    s_lookAhead = (nowSeconds() - g_timerLast) * TICKS_PER_SECOND;
-    if (s_lookAhead < 0.0f) s_lookAhead = 0.0f;
-    if (s_lookAhead > 2.0f) s_lookAhead = 2.0f;
-    g_level.player->stickFrame(pad.lx, pad.ly, pad.rx, pad.ry, s_lookAhead);
+#endif
 }
 
 static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned char ly,
@@ -326,8 +333,6 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 
     if (g_level.player) soundSetListener(g_level.player->x, g_level.player->y, g_level.player->z);
     g_timerPassed += passed * TICKS_PER_SECOND;
-    if (g_level.player) g_level.player->stickFrame(lx, ly, rx, ry, std::max(0.0f, passed * TICKS_PER_SECOND - s_lookAhead));
-    s_lookAhead = 0.0f;
     int ticks = (int)g_timerPassed;
     g_timerPassed -= ticks;
     if (ticks > MAX_TICKS_PER_UPDATE) ticks = MAX_TICKS_PER_UPDATE;
@@ -400,7 +405,11 @@ static void runTicks(MenuState& s, unsigned int btn, unsigned char lx, unsigned 
 }
 
 void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
+#if defined(PLATFORM_PS2)
+    const bool wasTrackingLook = s_trackingLook;
+    s_trackingLook = false;
     s_lookLive = false;
+#endif
 
     static unsigned int s_swallow = 0;
     static bool s_uiOwned = false;
@@ -692,8 +701,16 @@ void gameUpdate(MenuState& s, unsigned int pressed, const InputPad& padIn) {
 
     gameModeHandleInput(pressed, pad.buttons);
 
+#if defined(PLATFORM_PS2)
+    // Discard menu input on entry. Drain again before camera placement only
+    // for polls that arrived during simulation.
+    consumeLook(wasTrackingLook);
+    s_trackingLook = true;
+#endif
     runTicks(s, pad.buttons, pad.lx, pad.ly, pad.rx, pad.ry);
+#if defined(PLATFORM_PS2)
     s_lookLive = true;
+#endif
 }
 
 void playerSpawnEnsure() {

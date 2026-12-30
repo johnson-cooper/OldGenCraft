@@ -54,6 +54,9 @@ int   g_invertY = 0;
 static float stickLook(float v) {
 #if defined(PLATFORM_PC)
     return v;
+#elif defined(PLATFORM_PS2)
+    // stickFrame applies sensitivity once, after the response curve.
+    return v * fabsf(v);
 #else
     if (g_sensitivity <= 0.0f) return 0.0f;
     const float t = v * g_sensitivity;

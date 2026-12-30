@@ -1,5 +1,6 @@
 
 #include "platform/input.h"
+#include "platform/sys.h"
 #include <kernel.h>
 #include <libpad.h>
 #include <loadfile.h>
@@ -19,14 +20,25 @@ volatile int s_unread = 0;
 int s_wake = -1, s_intc = -1;
 
 void readPad(InputPad* pad);
-void freshen() {
-    if (!s_analogSet) return;
-    InputPad p;
-    readPad(&p);
-    DI();
-    s_tapped |= p.buttons & ~s_now.buttons;
-    s_now = p;
-    EI();
+// Keep one interval per controller poll, even when rendering at half rate.
+// Bound the backlog so a long stall cannot replay a long turn.
+PadLookSample s_look[PAD_LOOK_CAP];
+int s_count = 0;
+unsigned int s_previous = 0;
+bool s_started = false;
+void recordLook(const InputPad& p, unsigned int now) {
+    const unsigned int elapsed = now - s_previous;
+    s_previous = now;
+    if (!s_started || elapsed > 100000u) {
+        s_started = true;
+        s_count = 0;
+        return;
+    }
+    if (s_count == PAD_LOOK_CAP) {
+        for (int i = 1; i < PAD_LOOK_CAP; ++i) s_look[i-1] = s_look[i];
+        --s_count;
+    }
+    s_look[s_count++] = {p, elapsed > 25000u ? 25000u : elapsed};
 }
 
 int onVblank(int) { iSignalSema(s_wake); ExitHandler(); return 0; }
@@ -35,8 +47,9 @@ void padThread(void*) {
         WaitSema(s_wake);
         InputPad p;
         readPad(&p);
+        const unsigned int now = sysTimeUs();
         DI();
-
+        recordLook(p, now);
         if (++s_unread > 15) s_tapped = 0;
         s_tapped |= p.buttons & ~s_now.buttons;
         s_now = p;
@@ -67,8 +80,10 @@ void inputInit() {
     td.initial_priority = 0x17;
     const int th = s_wake >= 0 ? CreateThread(&td) : -1;
     if (th < 0 || StartThread(th, 0) < 0) { s_wake = -1; return; }
-    s_intc = AddIntcHandler(INTC_VBLANK_S, onVblank, -1);
-    EnableIntc(INTC_VBLANK_S);
+    // PADMAN starts the SIO2 transfer at VBlank start. Give it time to publish.
+    s_intc = AddIntcHandler(INTC_VBLANK_E, onVblank, -1);
+    if (s_intc < 0) { s_wake = -1; return; }
+    EnableIntc(INTC_VBLANK_E);
 }
 
 namespace {
@@ -100,7 +115,6 @@ void readPad(InputPad* pad) {
 
 void inputPeek(InputPad* pad) {
     if (s_wake < 0) { readPad(pad); return; }
-    freshen();
     DI();
     *pad = s_now;
     pad->buttons |= s_tapped;
@@ -110,13 +124,26 @@ void inputPeek(InputPad* pad) {
 }
 void inputSticks(InputPad* pad) {
     if (s_wake < 0) { readPad(pad); return; }
-    freshen();
     DI();
     *pad = s_now;
     EI();
 }
 
+int ps2TakeLook(PadLookSample* out) {
+    if (s_wake < 0) {
+        InputPad p;
+        readPad(&p);
+        recordLook(p, sysTimeUs());
+    }
+    DI();
+    const int n = s_count;
+    for (int i = 0; i < n; ++i) out[i] = s_look[i];
+    s_count = 0;
+    EI();
+    return n;
+}
+
 void inputRead(InputPad* pad) { inputPeek(pad); }
 
-void ps2InputStop() { if (s_intc >= 0) RemoveIntcHandler(INTC_VBLANK_S, s_intc); s_intc = -1; }
+void ps2InputStop() { if (s_intc >= 0) RemoveIntcHandler(INTC_VBLANK_E, s_intc); s_intc = -1; }
 bool inputStripSystem(InputPad*) { return false; }
