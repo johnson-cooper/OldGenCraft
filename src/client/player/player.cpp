@@ -297,7 +297,8 @@ void playerHoldBack(LocalPlayer* pl, float ox, float oy, float oz, float oslide,
 }
 
 #if defined(PLATFORM_PS2)
-bool g_ps2Circle = false, g_ps2BlendLive = false;
+bool g_ps2Circle = false;
+extern void ps2ApplyTurn(LocalPlayer*, float, float);
 static bool s_lookLive = false;
 int g_ps2LookX = 128, g_ps2LookY = 128;
 float g_ps2Turn = 0, g_ps2Pitch = 0;
@@ -313,7 +314,6 @@ void playerLookLate() {
     g_ps2Limit = 0;
     static float phase = 0;
     static bool testing = false;
-    if (!active || g_ps2Circle || g_level.player->isSleeping()) g_ps2BlendLive = false;
     if (!active) { testing = false; return; }
     s_lookLive = false;
     InputPad p;
@@ -336,10 +336,7 @@ void playerLookLate() {
         const float yawStep = 24.0f * (sinf(next) - sinf(phase));
         const float pitchStep = direction * 24.0f * (cosf(phase) - cosf(next));
         phase = next >= 6.2831853f ? next - 6.2831853f : next;
-        g_level.player->yRot += yawStep;
-        g_level.player->yRotO += yawStep;
-        g_level.player->xRot += pitchStep;
-        g_level.player->xRotO += pitchStep;
+        ps2ApplyTurn(g_level.player, yawStep, pitchStep);
     } else {
         testing = false;
         g_level.player->stickFrame(p.lx, p.ly, p.rx, p.ry, dt * TICKS_PER_SECOND);

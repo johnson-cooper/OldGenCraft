@@ -65,18 +65,19 @@ void readPad(InputPad* pad) {
     neutral(pad);
     if (!s_open) return;
     const int state = padGetState(0, 0);
-    if (state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) {
+    // A busy controller can still supply a complete report. Only reject
+    // disconnected/error states before trying padRead.
+    if (state == PAD_STATE_DISCONN || state == PAD_STATE_ERROR) {
         missLook(state == PAD_STATE_DISCONN);
         if (state == PAD_STATE_DISCONN) s_analogSet = false;
         return;
     }
 
     if (!s_analogSet && state == PAD_STATE_STABLE) {
-        padSetMainMode(0, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
-        s_analogSet = true;
-        return;
+        s_analogSet = padSetMainMode(0, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK) == 1;
+        if (s_analogSet) return;
     }
-    struct padButtonStatus st;
+    struct padButtonStatus st = {};
     if (!padRead(0, 0, &st) || !st.mode || !st.btns) { missLook(false); return; }
     pad->buttons = 0xFFFFu ^ st.btns;
     if ((st.mode >> 4) == 0x7) {
@@ -85,7 +86,10 @@ void readPad(InputPad* pad) {
 
         captureLook(*pad);
         if (!pad->rx && !pad->ry) pad->rx = 1;
-    } else missLook(true);
+    } else {
+        // A digital report during a mode change isn't a disconnect.
+        missLook(false);
+    }
 }
 }
 

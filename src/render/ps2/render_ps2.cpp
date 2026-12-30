@@ -636,21 +636,33 @@ int vsyncHandler(int) {
     return 0;
 }
 void waitVsync() {
-    const unsigned int minimum = g_fpsCap30 ? 2u : 1u;
-    if (s_vsyncSema < 0) {
-        for (unsigned int n = 0; n < minimum; ++n) graph_wait_vsync();
-        s_presentedAt += minimum;
-        return;
+    if (s_vsyncSema < 0) { graph_wait_vsync(); return; }
+    while (PollSema(s_vsyncSema) >= 0) {}
+    WaitSema(s_vsyncSema);
+
+    while (g_fpsCap30 && s_vblanks - s_presentedAt < 2) WaitSema(s_vsyncSema);
+    s_presentedAt = s_vblanks;
+}
+
+const int LATE_MARGIN_US = 6000;
+unsigned int s_workFrom = 0;
+int s_workWorst = 40000, s_lateHold = 60;
+unsigned int s_lateUs = 0, s_lateMiss = 0;
+void lateStart(unsigned int drawn, unsigned int refreshes) {
+    const int refreshUs = !s_prog && graph_get_region() == GRAPH_MODE_PAL ? 20000 : 16683;
+    const int slot = refreshUs * (g_fpsCap30 ? 2 : 1);
+    int work = s_workFrom ? (int)(drawn - s_workFrom) : slot;
+    if (work > slot || work < 0) work = slot;
+
+    s_workWorst = work > s_workWorst ? work : s_workWorst - (s_workWorst - work) / 64;
+    if (s_lateUs && refreshes > (g_fpsCap30 ? 2u : 1u)) { s_lateHold = 60; s_lateMiss++; }
+    s_lateUs = 0;
+    if (s_lateHold > 0) s_lateHold--;
+    else {
+        const int spare = slot - s_workWorst - LATE_MARGIN_US;
+        if (spare > 1000) { s_lateUs = (unsigned int)spare; sysSleepUs(s_lateUs); }
     }
-    // Require a new VBlank after GS FINISH. Count interrupts, not tokens:
-    // draining a pending signal can discard an edge arriving during the drain.
-    const unsigned int ready = s_vblanks;
-    unsigned int edge = ready;
-    do {
-        WaitSema(s_vsyncSema);
-        edge = s_vblanks;
-    } while (edge == ready || edge - s_presentedAt < minimum);
-    s_presentedAt = edge;
+    s_workFrom = sysTimeUs();
 }
 
 u64 zbufReg(bool write) { return GS_SET_ZBUF(PAGE_Z, GS_ZBUF_16S, write ? 0 : 1); }
@@ -2329,6 +2341,7 @@ void Renderer::EndFrame() {
     pktSend(true);
     draw_wait_finish();
     const unsigned long long tGs = diagUs();
+    const unsigned int drawn = sysTimeUs();
     s_td.gsDrain += tGs - tEnd;
     profEnd(PROF_GESYNC);
     profBegin(PROF_VBLANK);
@@ -2350,7 +2363,7 @@ void Renderer::EndFrame() {
     s_cameraFields = s_presentedAt - shownAt;
     for (int i = 0; i < 11; ++i) g_ps2Cadence[i] = g_ps2Cadence[i+1];
     g_ps2Cadence[11] = s_cameraFields > 9 ? '+' : char('0' + s_cameraFields);
-    // Start the next frame immediately. Scene cost can change mid-turn.
+    lateStart(drawn, s_cameraFields);
     profFrameEnd();
     if (PS2_DIAG && s_frameId % 120 == 0) {
         printf("[PS2R] f=%u draws=%d tex=%d bindFail=%d up=%d upKB=%d tris=%d sends=%d texCache=%d fmt=%d %dx%d\n",
@@ -2384,6 +2397,7 @@ void Renderer::EndFrame() {
         memset(&s_vud, 0, sizeof s_vud);
         printf("[PS2R]  vu ms/frame: class=%.1f split(incl. EE draws)=%.1f bind+state=%.1f emit(+phase syncs)=%.1f\n",
                s_td.vuClass / 120000.0, s_td.vuSplit / 120000.0, s_td.vuState / 120000.0, s_td.vuEmit / 120000.0);
+        printf("[PS2R]  late start: slept %u us, slowest frame %d us, missed %u\n", s_lateUs, s_workWorst, s_lateMiss);
         printf("[PS2R]  gs drain (last send + GS finishing) ms/frame=%.1f\n", s_td.gsDrain / 120000.0);
         printf("[PS2R]  ms/frame: total=%.1f vu=%.1f eeChunk=%.1f otherDraws=%.1f vuSync=%.1f endFrame+vsync=%.1f (rest = game)\n",
                s_td.frame / 120000.0, s_td.vu / 120000.0, s_td.eeChunk / 120000.0, s_td.other / 120000.0,

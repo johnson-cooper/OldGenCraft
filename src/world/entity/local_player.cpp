@@ -67,20 +67,23 @@ static float stickLook(float v) {
 static const float WALK_FULL = 20000.0f / 32767.0f, LOOK_FULL = 0.85f;
 
 #if defined(PLATFORM_PS2)
-// Apply the deadzone and response once to the radius. Independent curves
-// suppress the smaller axis during shallow diagonal turns.
-static void ps2Look(float& h, float& v) {
-    const float radius = sqrtf(h * h + v * v);
-    const float dz = g_analogDeadzone;
-    if (radius <= dz || radius == 0.0f) {
-        h = v = 0.0f;
-        return;
-    }
-    const float full = 1.0f;
-    const float t = radius >= full ? 1.0f : (radius - dz) / (full - dz);
-    const float scale = t / radius;
-    h *= scale;
-    v *= scale;
+// Both manual input and the reference sweep apply the same angle deltas.
+void ps2ApplyTurn(LocalPlayer* pl, float yaw, float pitch) {
+    float x = pl->xRot + pitch;
+    x = x > 89.0f ? 89.0f : x < -89.0f ? -89.0f : x;
+    pl->yRot += yaw;
+    pl->yRotO += yaw;
+    pl->xRotO += x - pl->xRot;
+    pl->xRot = x;
+}
+
+// Linear independent axes. Use the configured dead zone at center, but
+// fade it out as the other axis approaches full travel. This keeps a small
+// change in Y visible during a hard horizontal turn and vice versa.
+static float ps2Axis(float axis, float other) {
+    const float dz = g_analogDeadzone * (1.0f - fabsf(other));
+    if (fabsf(axis) <= dz) return 0.0f;
+    return (axis + (axis < 0 ? dz : -dz)) / (1.0f - dz);
 }
 #endif
 
@@ -96,29 +99,16 @@ void LocalPlayer::stickFrame(unsigned char lx, unsigned char ly, unsigned char r
     const float turn = 5.4f * g_sensitivity * ticks;
     float horizontal = ((int)h - 128) / 127.0f;
     float vertical = (128 - (int)v) / 127.0f;
-    ps2Look(horizontal, vertical);
-    // Blend consecutive moving samples only. Release, start and reversal
-    // stay immediate, and inactive views discard their history.
-    extern bool g_ps2BlendLive;
-    static float prevH, prevV;
-    if (g_ps2BlendLive && horizontal * prevH + vertical * prevV > 0.0f) {
-        const float weight = ticks / (ticks + 0.24f); // 12 ms at 20 ticks/s
-        horizontal = prevH + weight * (horizontal - prevH);
-        vertical = prevV + weight * (vertical - prevV);
-    }
-    prevH = horizontal;
-    prevV = vertical;
-    g_ps2BlendLive = true;
-    const float dy = turn * horizontal;
-    float x = xRot + (g_invertY ? -turn : turn) * vertical;
+    ps2ApplyTurn(this, turn * ps2Axis(horizontal, vertical),
+                 (g_invertY ? -turn : turn) * ps2Axis(vertical, horizontal));
 #else
     const float turn = 7.5f * g_sensitivity * ticks;
     const float dy = turn * stickLook(stickAxis(((int)h - 128) / 127.0f, LOOK_FULL));
     float x = xRot + (g_invertY ? -turn : turn) * stickLook(stickAxis((128 - (int)v) / 127.0f, LOOK_FULL));
-#endif
     x = x > 89.0f ? 89.0f : x < -89.0f ? -89.0f : x;
     yRot += dy; yRotO += dy;
     xRotO += x - xRot; xRot = x;
+#endif
 }
 
 LocalPlayer::LocalPlayer(Level* level) : Player(level) {
